@@ -20,19 +20,20 @@ _NORMALIZED = re.compile(r"^(.+? \(\d{4}\))")
 
 
 def _annotate(cfg: Config, item: PlexItem, origins: dict[str, list[str]]) -> None:
-    """Read each file's edition and source from its current and earlier names."""
+    """Read each file's edition, source and HDR type from its current and earlier names."""
     episode = item.kind == "episode"
     titles = [item.show_title or item.title] + [t for _, t in item.episodes]
     opts = dict(year=item.year, episode=episode, extra_editions=cfg.naming.extra_editions)
     for f in item.files:
         stem = posixpath.splitext(posixpath.basename(f.path))[0]
-        edition, source = release.tag(stem), None
+        edition, source, hdr = release.tag(stem), None, f.hdr
         for path in [*origins.get(f.path, ()), f.path]:
             name = release.parse(posixpath.splitext(posixpath.basename(path))[0], titles, **opts)
             folder = release.parse(posixpath.basename(posixpath.dirname(path)), titles, **opts)
             edition = edition or name.edition
             source = source or name.source or folder.source
-        f.edition, f.source = edition, source
+            hdr = hdr or name.hdr or folder.hdr
+        f.edition, f.source, f.hdr = edition, source, hdr
 
 
 def _edition(item: PlexItem, f: MediaFile) -> str | None:
