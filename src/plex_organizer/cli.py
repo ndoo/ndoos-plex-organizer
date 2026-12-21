@@ -44,7 +44,8 @@ def _plan(cfg, args, *, settle=False):
     api = _connect_deluge(cfg)
     index = DelugeIndex.from_api(api) if api else None
     items = _filter(load_items(cfg), args)
-    ops = build_plan(cfg, items, mapper, index, settle=settle)
+    origins = Journal(os.path.join(cfg.state_dir, "journal.jsonl")).origins(mapper)
+    ops = build_plan(cfg, items, mapper, index, settle=settle, origins=origins)
     return mapper, api, index, ops
 
 

@@ -9,12 +9,14 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .config import Config
+from .config import DEFAULT_SIDECAR_EXTS, DEFAULT_VIDEO_EXTS, Config
 from .delugeidx import DelugeApi, DelugeIndex, wait_for
 from .model import Op
 from .pathmap import PathMapper
 
 log = logging.getLogger(__name__)
+
+_FILE_EXTS = set(DEFAULT_VIDEO_EXTS) | set(DEFAULT_SIDECAR_EXTS)
 
 
 @dataclass
@@ -38,6 +40,27 @@ class Journal:
             return []
         with open(self.path) as fh:
             return [json.loads(line) for line in fh if line.strip()]
+
+    def origins(self, mapper: PathMapper) -> dict[str, list[str]]:
+        """Current Plex path -> the paths the file had before, oldest first."""
+        hist: dict[str, list[str]] = {}
+        for rec in self.read():
+            if rec.get("type") == "fs":
+                pairs = [(mapper.local_to_plex(rec["src"]), mapper.local_to_plex(rec["dst"]))]
+            elif rec.get("type") == "torrent":
+                pairs = [(mapper.deluge_to_plex(posixpath.join(rec["old_save_path"], rel)),
+                          mapper.deluge_to_plex(posixpath.join(rec["new_save_path"], tgt)))
+                         for _, rel, tgt in rec["files"]]
+            else:
+                continue
+            for old, new in pairs:
+                if old == new:
+                    continue
+                if posixpath.splitext(old)[1].lower() not in _FILE_EXTS:  # may be a directory
+                    for key in [k for k in hist if k.startswith(old + "/")]:
+                        hist[new + key[len(old):]] = hist.pop(key) + [key]
+                hist[new] = hist.pop(old, []) + [old]
+        return hist
 
 
 def _prune_empty(local_dir: str, stop_at: str) -> None:

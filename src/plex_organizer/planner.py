@@ -8,7 +8,7 @@ import re
 import time
 from collections import defaultdict
 
-from . import naming
+from . import naming, release
 from .config import DISC_DIRS, Config
 from .delugeidx import DelugeIndex
 from .model import MediaFile, Op, PlexItem
@@ -19,28 +19,58 @@ from .plexsrc import path_excluded
 _NORMALIZED = re.compile(r"^(.+? \(\d{4}\))")
 
 
-def _label_key(size_of, files: list[MediaFile], mi: int) -> tuple:
-    f = next(f for f in files if f.media_index == mi)
-    return (size_of(f.path), f.path)
+def _annotate(cfg: Config, item: PlexItem, origins: dict[str, list[str]]) -> None:
+    """Read each file's edition and source from its current and earlier names."""
+    episode = item.kind == "episode"
+    titles = [item.show_title or item.title] + [t for _, t in item.episodes]
+    opts = dict(year=item.year, episode=episode, extra_editions=cfg.naming.extra_editions)
+    for f in item.files:
+        stem = posixpath.splitext(posixpath.basename(f.path))[0]
+        edition, source = release.tag(stem), None
+        for path in [*origins.get(f.path, ()), f.path]:
+            name = release.parse(posixpath.splitext(posixpath.basename(path))[0], titles, **opts)
+            folder = release.parse(posixpath.basename(posixpath.dirname(path)), titles, **opts)
+            edition = edition or name.edition
+            source = source or name.source or folder.source
+        f.edition, f.source = edition, source
 
 
-def _labels(files: list[MediaFile], size_of=lambda p: 0) -> dict[int, str | None]:
-    """Version labels per media index; None when the item has a single version."""
+def _edition(item: PlexItem, f: MediaFile) -> str | None:
+    return item.edition or f.edition
+
+
+def _labels(item: PlexItem, size_of=lambda p: 0) -> dict[int, str | None]:
+    """Version labels per media index; None for the only version of an item or of one of its editions."""
     first: dict[int, MediaFile] = {}
-    for f in files:
+    for f in item.files:
         first.setdefault(f.media_index, f)
-    if len(first) < 2:
-        return {mi: None for mi in first}
-    labels = {mi: naming.media_label(f.resolution, f.hdr) for mi, f in first.items()}
-    counts: dict[str, int] = defaultdict(int)
-    for lab in labels.values():
-        counts[lab] += 1
-    ranked = {mi: n for n, mi in enumerate(sorted(labels, key=lambda mi: _label_key(size_of, files, mi)), 1)}
-    return {mi: (f"{lab} #{ranked[mi]}" if counts[lab] > 1 or not lab else lab) for mi, lab in labels.items()}
+    movie = item.kind == "movie"
+    groups: dict[str | None, list[int]] = defaultdict(list)
+    for mi, f in first.items():
+        groups[_edition(item, f) if movie else None].append(mi)
+    out: dict[int, str | None] = {}
+    for members in groups.values():
+        if len(members) < 2:
+            labels = {mi: "" for mi in members}
+        else:
+            labels = {mi: naming.media_label(first[mi].resolution, first[mi].hdr, first[mi].source) for mi in members}
+        if not movie:
+            labels = {mi: " ".join(filter(None, [lab, first[mi].edition])) for mi, lab in labels.items()}
+        counts: dict[str, int] = defaultdict(int)
+        for lab in labels.values():
+            counts[lab] += 1
+        seen: dict[str, int] = defaultdict(int)
+        for mi in sorted(members, key=lambda mi: (size_of(first[mi].path), first[mi].path)):
+            lab = labels[mi]
+            if counts[lab] > 1 or (not lab and len(members) > 1):
+                seen[lab] += 1
+                lab = f"{lab} #{seen[lab]}".strip()
+            out[mi] = lab or None
+    return out
 
 
 def _destinations(item: PlexItem, part_paths: tuple[str, ...] = (), size_of=lambda p: 0) -> list[tuple[MediaFile, str]]:
-    labels = _labels(item.files, size_of)
+    labels = _labels(item, size_of)
     split = item.kind == "movie" and any(fnmatch.fnmatch(f.path, g) for f in item.files for g in part_paths)
     order = {f.path: n for n, f in enumerate(sorted(item.files, key=lambda f: f.path), 1)}
     if item.dst_override:
@@ -54,7 +84,7 @@ def _destinations(item: PlexItem, part_paths: tuple[str, ...] = (), size_of=lamb
             part, label = order[f.path], None
         if item.kind == "movie":
             folder, fname = naming.movie_names(
-                item.title, item.year, ext, edition=item.edition, label=label, part=part, id_tag=item.id_tag
+                item.title, item.year, ext, edition=_edition(item, f), label=label, part=part, id_tag=item.id_tag
             )
             dst = posixpath.join(item.root, folder, fname)
         else:
@@ -79,6 +109,7 @@ _COUNTER = re.compile(r" #\d+(?=\.)")
 def _only_counter_differs(src: str, dst: str) -> bool:
     return (
         posixpath.dirname(src) == posixpath.dirname(dst)
+        and bool(_COUNTER.search(posixpath.basename(src)) and _COUNTER.search(posixpath.basename(dst)))
         and _COUNTER.sub("", posixpath.basename(src)) == _COUNTER.sub("", posixpath.basename(dst))
     )
 
@@ -134,6 +165,7 @@ def build_plan(
     index: DelugeIndex | None,
     *,
     settle: bool = False,
+    origins: dict[str, list[str]] | None = None,
 ) -> list[Op]:
     ops: list[Op] = []
 
@@ -145,6 +177,8 @@ def build_plan(
 
     for item in items:
         title = item.show_title or item.title
+        if item.kind in ("movie", "episode"):
+            _annotate(cfg, item, origins or {})
         for f, dst in _destinations(item, cfg.naming.part_paths, size_of):
             is_sub = item.kind == "custom" and posixpath.splitext(f.path)[1].lower() in cfg.naming.sidecar_exts
             pairs = [(f.path, dst, False)]
@@ -153,7 +187,7 @@ def build_plan(
             for src, d, is_side in pairs:
                 op = Op(item.library, item.root, src, d, title, sidecar=is_side)
                 if src == d or _only_counter_differs(src, d):
-                    op.action, op.reason = "ok", "already named"
+                    op.dst, op.action, op.reason = src, "ok", "already named"
                 elif item.kind == "movie" and not item.year:
                     op.action, op.reason = "skip", "no year (unmatched in Plex)"
                 elif item.kind == "movie" and _title_changed(src, d) and not any(
@@ -169,7 +203,7 @@ def build_plan(
         else:
             by_src[op.src] = op
 
-    seen_dst: dict[str, Op] = {}
+    seen_dst: dict[str, Op] = {op.dst: op for op in ops if op.action == "ok"}
     for op in ops:
         local_src = mapper.to_local(op.src)
         if index is not None:
@@ -187,7 +221,7 @@ def build_plan(
             op.action, op.reason = "skip", "source missing"
         elif op.dst in seen_dst:
             op.action, op.reason = "skip", "duplicate target"
-        elif os.path.exists(mapper.to_local(op.dst)) and op.dst not in by_src:
+        elif os.path.exists(mapper.to_local(op.dst)) and (op.dst not in by_src or by_src[op.dst].action != "move"):
             op.action, op.reason = "skip", "target exists"
         elif op.owner != "free" and index is not None:
             if _torrent_excluded(cfg, index, op.owner):

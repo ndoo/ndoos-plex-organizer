@@ -7,6 +7,28 @@ behaviour between minor releases.
 
 ## [Unreleased]
 
+### Added
+
+- `naming.extra_editions` config option: which of Criterion Collection, Remastered, Anniversary Edition
+  and 3D are written as a Plex edition.
+
+### Changed
+
+- Version labels carry the source (`- 1080p Remux`, `- 2160p WEB-DL HDR`). A `#N` counter is added only
+  when resolution, source and HDR type are all the same.
+- Versions are labelled per edition, so an edition with a single file has no version label.
+- `#N` counters count within the versions that share a label, and a counter is removed once the label
+  is unique.
+- A numbered file whose target differs only in the number keeps its name, and a rename onto it is
+  skipped as `duplicate target`.
+
+### Fixed
+
+- Editions in release-style names (`Directors.Cut`, `Extended`, `Unrated`, `Theatrical`, `IMAX`, ...) are
+  kept as `{edition-X}` for movies and as a suffix for episodes. Plex reports an edition only for files
+  already tagged, so these were dropped. Files renamed by an earlier version are repaired by the next
+  `plan` / `apply`, which reads their original names from `journal.jsonl`.
+
 ## [0.2.0] - 2026-10-14
 
 ### Added

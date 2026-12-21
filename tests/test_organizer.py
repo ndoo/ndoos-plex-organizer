@@ -526,3 +526,111 @@ def test_accept_title_changes_lets_a_reviewed_rename_through(env):
     assert build_plan(cfg, [item], mapper, None)[0].reason == "Plex match changed; review"
     cfg.accept_title_changes = ["/data/Movies/Old Title*"]
     assert build_plan(cfg, [item], mapper, None)[0].action == "move"
+
+
+@pytest.mark.parametrize("name, title, year, edition, source", [
+    ("Aliens.1986.Special.Edition.1080p.BluRay.Hybrid.REMUX.AVC.Atmos-TRiToN", "Aliens", 1986, "Special Edition", "Hybrid Remux"),
+    ("Basic.Instinct.1992.DC.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-Doc", "Basic Instinct", 1992, "Director's Cut", "Remux"),
+    ("The.Devils.Advocate.1997.UNRATED.Directors.Cut.1080p.BluRay.REMUX", "The Devil's Advocate", 1997, "Unrated Director's Cut", "Remux"),
+    ("Sucker Punch (Extended Cut) (2011)", "Sucker Punch", 2011, "Extended", None),
+    ("Alexander.THE.ULTIMATE.CUT.2004.1080p.BluRay.REMUX", "Alexander", 2004, "Ultimate Cut", "Remux"),
+    ("Terminator.2.Judgment.Day.Theatrical.1991.2160p.UHD.BluRay.REMUX", "Terminator 2: Judgment Day", 1991, "Theatrical", "Remux"),
+    ("The.Goonies.1985.30th.Anniversary.Edition.BluRay.1080p.REMUX-GRP", "The Goonies", 1985, "30th Anniversary Edition", "Remux"),
+    ("Pierrot.le.fou.1965.Criterion2020.BluRay.Remux.1080p", "Pierrot le Fou", 1965, "Criterion Collection", "Remux"),
+    ("The Good the Bad and the Ugly 1966 Extended [4K REMASTERED] REMUX 1080p", "The Good, the Bad and the Ugly", 1966, "Remastered Extended", "Remux"),
+    ("Top.Gun.Maverick.2022.IMAX.1080p.AMZN.WEB-DL.DDP5.1.Atmos.H.264-FLUX", "Top Gun: Maverick", 2022, "IMAX", "WEB-DL"),
+    ("Brazil (1985) {edition-Director’s Cut} - 1080p", "Brazil", 1985, "Director’s Cut", None),
+    ("Uncut.Gems.2019.1080p.NF.WEB-DL-GRP", "Uncut Gems", 2019, None, "WEB-DL"),
+    ("DC.League.of.Super-Pets.2022.1080p.BluRay.x264-GRP", "DC League of Super-Pets", 2022, None, "BluRay"),
+    ("How.to.Stuff.a.Wild.Bikini.1965.720p.BluRay.x264-x0r[TRAILER-Theatrical Trailer]", "How to Stuff a Wild Bikini", 1965, None, "BluRay"),
+    ("Blade.Runner.2049.2017.2160p.UHD.BluRay.REMUX", "Blade Runner 2049", 2017, None, "Remux"),
+    ("Extended Editions", "Foo", 2000, None, None),
+])
+def test_release_parse(name, title, year, edition, source):
+    from plex_organizer import release
+
+    assert release.parse(name, [title], year=year) == release.Release(edition, source)
+
+
+def test_release_parse_episode_and_demoted_extra():
+    from plex_organizer import release
+
+    r = release.parse("The.Good.Place.S01E01.Everything.is.Fine.Extended.1080p.BluRay.REMUX-GRP",
+                      ["The Good Place", "Everything Is Fine"], episode=True)
+    assert r == release.Release("Extended", "Remux")
+    assert release.parse("Show.S01E03.The.Directors.Cut.1080p.WEB-DL", ["Show", "The Director's Cut"], episode=True).edition is None
+    r = release.parse("Rushmore.1998.Criterion.1080p.BluRay.REMUX", ["Rushmore"], year=1998, extra_editions=())
+    assert r == release.Release(None, "Remux Criterion Collection")
+
+
+def test_editions_split_a_merged_item(env):
+    root, cfg, mapper = env
+    names = ["Aliens.1986.Special.Edition.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.Atmos-TRiToN.mkv",
+             "Aliens.1986.Special.Edition.1080p.BluRay.Hybrid.REMUX.AVC.Atmos-TRiToN.mkv",
+             "Aliens.1986.Special.Edition.BluRay.1080p.DTS-HD.MA.5.1.AVC.REMUX-FraMeSToR.mkv",
+             "Aliens.1986.Theatrical.1080p.BluRay.Hybrid.REMUX.AVC.Atmos-TRiToN.mkv",
+             "Aliens.1986.1080p.BluRay.x264-A.mkv",
+             "Aliens.1986.1080p.BluRay.x264-B.mkv"]
+    res = [("4k", "DV"), ("1080", None), ("1080", None), ("1080", None), ("1080", None), ("1080", None)]
+    for n in names:
+        touch(f"{root}/Movies/{n}")
+    item = PlexItem("Movies", "movie", "/data/Movies", "Aliens", 1986, files=[
+        MediaFile(f"/data/Movies/{n}", media_index=i, resolution=r, hdr=h) for i, (n, (r, h)) in enumerate(zip(names, res))])
+    ops = build_plan(cfg, [item], mapper, None)
+    assert [posixpath.basename(o.dst) for o in ops] == [
+        "Aliens (1986) {edition-Special Edition} - 2160p Remux DV.mkv",
+        "Aliens (1986) {edition-Special Edition} - 1080p Hybrid Remux.mkv",
+        "Aliens (1986) {edition-Special Edition} - 1080p Remux.mkv",
+        "Aliens (1986) {edition-Theatrical}.mkv",
+        "Aliens (1986) - 1080p BluRay #1.mkv",
+        "Aliens (1986) - 1080p BluRay #2.mkv"]
+    assert all(o.action == "move" for o in ops)
+    apply_plan(cfg, ops, mapper, None, None, Journal(str(root / "j.jsonl")))
+    # Plex then lists each edition as its own item; the names must not change again
+    for edition, idx in (("Special Edition", (0, 1, 2)), ("Theatrical", (3,)), (None, (4, 5))):
+        split = PlexItem("Movies", "movie", "/data/Movies", "Aliens", 1986, edition=edition, files=[
+            MediaFile(ops[i].dst, media_index=n, resolution=res[i][0], hdr=res[i][1]) for n, i in enumerate(idx)])
+        again = build_plan(cfg, [split], mapper, None, origins=Journal(str(root / "j.jsonl")).origins(mapper))
+        assert [o.action for o in again] == ["ok"] * len(idx)
+
+
+def test_journal_restores_edition_of_normalised_file(env):
+    root, cfg, mapper = env
+    os.makedirs(root)
+    j = Journal(str(root / "j.jsonl"))
+    j.write({"type": "fs", "src": f"{root}/Movies/Daredevil.2003.Directors.Cut.1080p.BluRay.REMUX-GRP.mkv",
+             "dst": f"{root}/Movies/Daredevil (2003).mkv"})
+    j.write({"type": "torrent", "id": "t", "old_save_path": "/dl/Movies", "new_save_path": "/dl/Movies",
+             "files": [[0, "Daredevil (2003).mkv", "Daredevil (2003)/Daredevil (2003).mkv"]]})
+    j.write({"type": "fs", "src": f"{root}/TV/old", "dst": f"{root}/TV/new"})
+    cur = "/data/Movies/Daredevil (2003)/Daredevil (2003).mkv"
+    origins = j.origins(mapper)
+    assert origins[cur] == ["/data/Movies/Daredevil.2003.Directors.Cut.1080p.BluRay.REMUX-GRP.mkv", "/data/Movies/Daredevil (2003).mkv"]
+    touch(mapper.to_local(cur))
+    item = movie("Daredevil", 2003, cur)
+    assert build_plan(cfg, [item], mapper, None)[0].action == "ok"
+    op = build_plan(cfg, [movie("Daredevil", 2003, cur)], mapper, None, origins=origins)[0]
+    assert (op.action, op.dst) == ("move", "/data/Movies/Daredevil (2003)/Daredevil (2003) {edition-Director's Cut}.mkv")
+
+
+def test_episode_edition_and_occupied_target(env):
+    root, cfg, mapper = env
+    src = "/data/TV/The.Good.Place.S01E01.Everything.is.Fine.Extended.1080p.BluRay.REMUX-GRP.mkv"
+    touch(mapper.to_local(src))
+    ep = PlexItem("TV", "episode", "/data/TV", "Everything Is Fine", show_title="The Good Place", show_year=2016,
+                  season=1, episodes=[(1, "Everything Is Fine")], files=[MediaFile(src)])
+    dst = build_plan(cfg, [ep], mapper, None)[0].dst
+    assert dst == "/data/TV/The Good Place (2016)/Season 01/The Good Place (2016) - s01e01 - Everything Is Fine - Extended.mkv"
+    ep.files = [MediaFile(dst)]
+    touch(mapper.to_local(dst))
+    assert build_plan(cfg, [ep], mapper, None)[0].action == "ok"
+
+    touch(f"{root}/Movies/Foo (2012)/Foo (2012) - 1080p #1.mkv")
+    touch(f"{root}/Movies/Foo (2012)/Foo (2012) - 1080p #5.mkv")
+    touch(f"{root}/Movies/Bar/Foo.2012.1080p.mkv")
+    item = PlexItem("Movies", "movie", "/data/Movies", "Foo", 2012, files=[
+        MediaFile("/data/Movies/Bar/Foo.2012.1080p.mkv", media_index=0, resolution="1080"),
+        MediaFile("/data/Movies/Foo (2012)/Foo (2012) - 1080p #1.mkv", media_index=1, resolution="1080"),
+        MediaFile("/data/Movies/Foo (2012)/Foo (2012) - 1080p #5.mkv", media_index=2, resolution="1080")])
+    ops = build_plan(cfg, [item], mapper, None)
+    assert [(o.action, o.reason) for o in ops] == [("skip", "duplicate target"), ("ok", "already named"), ("ok", "already named")]

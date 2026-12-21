@@ -43,6 +43,7 @@ class Naming:
     leftovers_dir: str = ".leftovers"
     leftover_globs: tuple[str, ...] = ("*sample*",)
     part_paths: tuple[str, ...] = ()
+    extra_editions: tuple[str, ...] = ("Criterion Collection", "Remastered", "Anniversary Edition", "3D")
     video_exts: tuple[str, ...] = DEFAULT_VIDEO_EXTS
     sidecar_exts: tuple[str, ...] = DEFAULT_SIDECAR_EXTS
 
@@ -114,6 +115,7 @@ def load(path: str | os.PathLike | None) -> Config:
         leftovers_dir=nm.get("leftovers_dir", Naming.leftovers_dir),
         leftover_globs=tuple(nm.get("leftover_globs", Naming.leftover_globs)),
         part_paths=tuple(nm.get("part_paths", ())),
+        extra_editions=tuple(nm.get("extra_editions", Naming.extra_editions)),
         video_exts=tuple(nm.get("video_exts", DEFAULT_VIDEO_EXTS)),
         sidecar_exts=tuple(nm.get("sidecar_exts", DEFAULT_SIDECAR_EXTS)),
     )
