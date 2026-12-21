@@ -103,6 +103,26 @@ def cmd_clean(cfg, args) -> int:
     return 0
 
 
+def cmd_dedupe(cfg, args) -> int:
+    from . import dedupe
+
+    _check_deluge_policy(cfg)
+    mapper = PathMapper(cfg.path_maps)
+    api = _connect_deluge(cfg)
+    index = DelugeIndex.from_api(api) if api else None
+    found = dedupe.find(_filter(load_items(cfg), args), mapper, index)
+    for d in found:
+        print(f"delete {d.path} ({d.size / 1e9:.1f}GB) = {d.keep} [{d.keep_owner}]")
+    if not args.yes:
+        print("dry run; pass --yes to delete these copies")
+        return 0
+    removed = dedupe.apply(found, mapper, os.path.join(cfg.state_dir, "deleted.log"))
+    print(f"deleted={removed}")
+    if cfg.refresh_plex and removed:
+        _refresh_plex(cfg)
+    return 0
+
+
 def cmd_move(cfg, args) -> int:
     from . import relocate
 
@@ -224,13 +244,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-c", "--config", default=os.environ.get("CONFIG", "/config/config.yml"))
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "audit", "clean", "unpack", "ingest", "apply", "watch"):
+    for name in ("plan", "audit", "clean", "dedupe", "unpack", "ingest", "apply", "watch"):
         s = sub.add_parser(name)
         s.add_argument("--library", action="append", help="limit to a Plex library name (repeatable)")
         s.add_argument("--only", help="limit to files matching this glob (Plex paths)")
-        if name != "plan":
+        if name not in ("plan", "dedupe"):
             s.add_argument("--limit", type=int, help="stop after N torrents/files")
-        if name in ("apply", "clean", "unpack", "ingest"):
+        if name in ("apply", "clean", "dedupe", "unpack", "ingest"):
             s.add_argument("--yes", action="store_true", help="perform the changes")
         if name == "apply":
             s.add_argument("--settle", action="store_true", help="skip recently modified files")
@@ -247,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(cfg.state_dir, exist_ok=True)
     if args.cmd == "watch":
         args.settle = True
-    return {"plan": cmd_plan, "audit": cmd_audit, "clean": cmd_clean, "unpack": cmd_unpack, "ingest": cmd_ingest, "move": cmd_move, "apply": cmd_apply, "undo": cmd_undo, "watch": cmd_watch}[args.cmd](cfg, args)
+    return {"plan": cmd_plan, "audit": cmd_audit, "clean": cmd_clean, "dedupe": cmd_dedupe, "unpack": cmd_unpack, "ingest": cmd_ingest, "move": cmd_move, "apply": cmd_apply, "undo": cmd_undo, "watch": cmd_watch}[args.cmd](cfg, args)
 
 
 if __name__ == "__main__":

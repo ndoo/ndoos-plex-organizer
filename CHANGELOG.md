@@ -9,6 +9,8 @@ behaviour between minor releases.
 
 ### Added
 
+- `dedupe` command: deletes byte-identical copies of a video (same size and SHA-256), keeping the copy
+  a Deluge torrent owns.
 - `naming.extra_editions` config option: which of Criterion Collection, Remastered, Anniversary Edition
   and 3D are written as a Plex edition.
 
