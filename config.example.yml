@@ -32,6 +32,9 @@ exclude:
 naming:
   id_tag_in_folder: false   # append {tmdb-123} style tag to folder names
   leftovers_dir: .leftovers # where non-library files of a moved torrent go
+  # Release wording written as a Plex edition, in addition to the cuts (Director's Cut, Extended, Unrated,
+  # Theatrical, IMAX, ...). Remove an entry to keep that wording in the version label instead.
+  # extra_editions: [Criterion Collection, Remastered, Anniversary Edition, 3D]
   # part_paths: ["/data/Movies/Some Long Film (1971)/*"]   # name these files - part1, - part2 instead of versions
 
 clean:

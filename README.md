@@ -15,7 +15,7 @@ Before and after:
     TV/The Good Place/The.Good.Place.S01.Extended.1080p.BluRay.REMUX-GRP/The.Good.Place.S01E02.Flying.1080p....mkv
 
     Movies/12 Monkeys (1995)/12 Monkeys (1995).mkv
-    Movies/Snake Eyes (2021)/Snake Eyes (2021) - 1080p.mkv
+    Movies/Snake Eyes (2021)/Snake Eyes (2021) - 1080p Remux.mkv
     TV/The Good Place (2016)/Season 01/The Good Place (2016) - s01e02 - Flying.mkv
 
 ## Is this for you?
@@ -110,7 +110,9 @@ Every command that changes anything is a dry run unless given `--yes`. `plan` an
 | `undo [--match REGEX]` | Reverses `journal.jsonl` records, optionally only those whose source path matches. |
 | `watch` | Repeats `apply` every `watch_interval` seconds, skipping files that are still changing or downloading. |
 
-Naming: `Title (Year)/Title (Year).ext`; several versions `Title (Year) - 1080p.ext`, `- 2160p HDR.ext`; editions `{edition-X}`; split files `- partN` (list them under `naming.part_paths`); `Show (Year)/Season 01/Show (Year) - s01e01 - Title.ext`, `s01e01-e02` for multi-episode files.
+Naming: `Title (Year)/Title (Year).ext`; several versions `Title (Year) - 1080p Remux.ext`, `- 2160p WEB-DL HDR.ext` (resolution, source, HDR type, and `#1`, `#2` only when two versions are still the same); editions `{edition-X}`; split files `- partN` (list them under `naming.part_paths`); `Show (Year)/Season 01/Show (Year) - s01e01 - Title.ext`, `s01e01-e02` for multi-episode files.
+
+Editions and the source are read from the file's own name, because Plex reports an edition only for files that already carry `{edition-X}`. `Aliens.1986.Special.Edition.2160p.UHD.BluRay.REMUX...mkv` becomes `Aliens (1986) {edition-Special Edition} - 2160p Remux DV.mkv`, and an episode keeps the wording after its title (`- s01e01 - Title - Extended.ext`). The original name of a file that was renamed earlier is taken from `journal.jsonl`, so keep that file. Plex lists each edition of a movie as a separate entry. `naming.extra_editions` decides whether Criterion Collection, Remastered, Anniversary Edition and 3D count as editions.
 
 ## Why a file was skipped
 

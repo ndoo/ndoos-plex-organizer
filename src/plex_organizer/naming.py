@@ -28,7 +28,7 @@ def with_year(title: str, year: int | None) -> str:
     return f"{title} ({year})" if year else title
 
 
-def media_label(resolution: str | None, hdr: str | None) -> str:
+def media_label(resolution: str | None, hdr: str | None, source: str | None = None) -> str:
     res = (resolution or "").lower()
     if res == "4k":
         label = "2160p"
@@ -38,9 +38,7 @@ def media_label(resolution: str | None, hdr: str | None) -> str:
         label = res.upper() if res == "sd" else res
     else:
         label = ""
-    if hdr:
-        label = f"{label} {hdr}".strip()
-    return label
+    return " ".join(filter(None, [label, source, hdr]))
 
 
 def movie_names(

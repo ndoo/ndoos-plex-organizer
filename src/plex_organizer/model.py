@@ -11,6 +11,8 @@ class MediaFile:
     part_count: int = 1
     resolution: str | None = None
     hdr: str | None = None
+    edition: str | None = None  # read from the file's own names; Plex's edition is on PlexItem
+    source: str | None = None
 
 
 @dataclass
