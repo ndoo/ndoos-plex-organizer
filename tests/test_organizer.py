@@ -634,3 +634,29 @@ def test_episode_edition_and_occupied_target(env):
         MediaFile("/data/Movies/Foo (2012)/Foo (2012) - 1080p #5.mkv", media_index=2, resolution="1080")])
     ops = build_plan(cfg, [item], mapper, None)
     assert [(o.action, o.reason) for o in ops] == [("skip", "duplicate target"), ("ok", "already named"), ("ok", "already named")]
+
+
+def test_dedupe_keeps_torrent_copy_and_unnumbered_name(env):
+    from plex_organizer import dedupe
+
+    root, cfg, mapper = env
+    names = {"A (2000)/A (2000) - 1080p #1.mkv": "same", "A (2000)/A (2000) - 1080p #2.mkv": "same",
+             "B (2001)/B (2001) - 1080p #1.mkv": "samesame", "B (2001)/B (2001) {edition-Unrated}.mkv": "samesame",
+             "C (2002)/C (2002) - 1080p #1.mkv": "abcd", "C (2002)/C (2002) - 1080p #2.mkv": "abce",
+             "D/VIDEO_TS/VTS_01_1.VOB": "disc", "D/VIDEO_TS/VTS_01_2.VOB": "disc"}
+    for name, body in names.items():
+        touch(f"{root}/Movies/{name}")
+        with open(f"{root}/Movies/{name}", "w") as fh:
+            fh.write(body)
+    t = Torrent("a", "A", "/dl/Movies", "Seeding", 100.0, "", [(0, "A (2000)/A (2000) - 1080p #2.mkv")])
+    items = [PlexItem("Movies", "movie", "/data/Movies", "X", 2000,
+                      files=[MediaFile(f"/data/Movies/{n}") for n in names])]
+    found = dedupe.find(items, mapper, DelugeIndex([t]))
+    assert {(posixpath.basename(x.path), posixpath.basename(x.keep)) for x in found} == {
+        ("A (2000) - 1080p #1.mkv", "A (2000) - 1080p #2.mkv"),
+        ("B (2001) - 1080p #1.mkv", "B (2001) {edition-Unrated}.mkv")}
+    assert sorted(x.keep_owner for x in found) == ["a", "free"]
+    assert dedupe.apply(found, mapper, str(root / "deleted.log")) == 2
+    assert not (root / "Movies/A (2000)/A (2000) - 1080p #1.mkv").exists()
+    assert (root / "Movies/A (2000)/A (2000) - 1080p #2.mkv").exists()
+    assert dedupe.find(items, mapper, DelugeIndex([t])) == []

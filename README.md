@@ -28,7 +28,7 @@ Probably only if you have the same problem. I wrote it for one setup: Plex and D
 - Torrent-owned files are changed only through Deluge. Their Deluge save path ends up at the library root.
 - It never renames anything in a Blu-ray/DVD folder (`BDMV`, `VIDEO_TS`).
 - It skips anything it is unsure about and tells you why (see `plan.csv`).
-- Only the `clean`, `unpack` and `ingest` commands delete files, and they are dry runs unless you pass `--yes`. Deleted files cannot be restored; their paths are written to `deleted.log`.
+- Only the `clean`, `dedupe`, `unpack` and `ingest` commands delete files, and they are dry runs unless you pass `--yes`. Deleted files cannot be restored; their paths are written to `deleted.log`.
 - Renames and moves are journaled (`journal.jsonl`) and can be reversed with `undo`.
 
 ## Quick start
@@ -92,7 +92,8 @@ Run `apply --yes` library by library. Switch off Plex's "scan my library automat
 3. `ingest`: handles videos Plex does not recognise (for example `[S1.Ep6] Show - Episode 6.mkv`), extras and OVAs.
 4. `unpack`: extracts leftover `.rar` sets that have no extracted copy and deletes the archives.
 5. `clean`: moves Blu-ray/DVD folders to `clean.disc_dir` and deletes leftovers such as `.nfo`, `.sfv`, samples.
-6. Repeat `plan` / `apply` until it is idempotent, then optionally run the `watch` service for new downloads.
+6. `dedupe`: deletes byte-identical second copies of a video.
+7. Repeat `plan` / `apply` until it is idempotent, then optionally run the `watch` service for new downloads.
 
 ## Command reference
 
@@ -107,6 +108,7 @@ Every command that changes anything is a dry run unless given `--yes`. `plan` an
 | `ingest --yes` | Maps untracked videos to a Plex show from the folder name, parses odd episode numbering, routes extras to Plex extras folders and OVAs/specials to Season 00, deletes zero-byte stubs, reports the rest. |
 | `unpack --yes` | Deletes a rar set when a same-size video already exists; otherwise extracts it in place with 7z and deletes the volumes after the sizes check out. Torrent-owned sets are skipped. |
 | `clean --yes` | Moves disc folders to `clean.disc_dir`; deletes untracked non-video leftovers (torrent-owned ones are deselected in Deluge first). Discs, disc images, subtitles and Plex artwork are kept; temp files, unmatched archives and untracked videos are only reported. |
+| `dedupe --yes` | Hashes the videos Plex tracks that have the same size and deletes the copies with the same SHA-256. A copy owned by a Deluge torrent is always kept; among free copies the one without a `#N` counter stays. Files inside disc folders are left alone, and sidecar files of a deleted copy are left for `clean`. |
 | `undo [--match REGEX]` | Reverses `journal.jsonl` records, optionally only those whose source path matches. |
 | `watch` | Repeats `apply` every `watch_interval` seconds, skipping files that are still changing or downloading. |
 
