@@ -26,6 +26,8 @@ behaviour between minor releases.
 
 ### Fixed
 
+- Versions of one edition that Plex lists as separate entries (one file tagged `{edition-X}`, one not)
+  are labelled together; both used to get the same name and one was skipped as `duplicate target`.
 - The HDR type (`DV`, `HDR`) is read from the file's name when Plex's library listing does not carry
   it, which it never did, so the label was missing from every name.
 - Editions in release-style names (`Directors.Cut`, `Extended`, `Unrated`, `Theatrical`, `IMAX`, ...) are
