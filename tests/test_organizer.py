@@ -680,3 +680,19 @@ def test_dedupe_keeps_torrent_copy_and_unnumbered_name(env):
     assert not (root / "Movies/A (2000)/A (2000) - 1080p #1.mkv").exists()
     assert (root / "Movies/A (2000)/A (2000) - 1080p #2.mkv").exists()
     assert dedupe.find(items, mapper, DelugeIndex([t])) == []
+
+
+def test_versions_of_an_edition_listed_as_separate_items(env):
+    root, cfg, mapper = env
+    tagged = "/data/Movies/Watchmen (2009)/Watchmen (2009) {edition-Ultimate Cut}.mkv"
+    plain = "/data/Movies/Watchmen (2009)/Watchmen (2009).mkv"
+    touch(mapper.to_local(tagged))
+    touch(mapper.to_local(plain))
+    items = [PlexItem("Movies", "movie", "/data/Movies", "Watchmen", 2009, edition="Ultimate Cut",
+                      files=[MediaFile(tagged, resolution="1080")]),
+             movie("Watchmen", 2009, plain, resolution="4k")]
+    origins = {plain: ["/data/Movies/Watchmen.2009.The.Ultimate.Cut.UHD.BluRay.2160p.TrueHD.5.1.DV.HEVC.HYBRID.REMUX-FraMeSToR.mkv"]}
+    ops = build_plan(cfg, items, mapper, None, origins=origins)
+    assert [(o.action, posixpath.basename(o.dst)) for o in ops] == [
+        ("move", "Watchmen (2009) {edition-Ultimate Cut} - 1080p.mkv"),
+        ("move", "Watchmen (2009) {edition-Ultimate Cut} - 2160p Hybrid Remux DV.mkv")]

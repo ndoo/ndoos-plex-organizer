@@ -7,6 +7,7 @@ import posixpath
 import re
 import time
 from collections import defaultdict
+from dataclasses import replace
 
 from . import naming, release
 from .config import DISC_DIRS, Config
@@ -38,6 +39,29 @@ def _annotate(cfg: Config, item: PlexItem, origins: dict[str, list[str]]) -> Non
 
 def _edition(item: PlexItem, f: MediaFile) -> str | None:
     return item.edition or f.edition
+
+
+def _join_editions(items: list[PlexItem]) -> list[PlexItem]:
+    """Join the items Plex lists per edition of one movie, so their versions are labelled together."""
+    groups: dict[tuple, list[PlexItem]] = defaultdict(list)
+    for it in items:
+        if it.kind == "movie" and it.year and not it.dst_override:
+            groups[(it.library, it.root, it.title, it.year, it.id_tag)].append(it)
+        else:
+            groups[(id(it),)].append(it)
+    out = []
+    for members in groups.values():
+        if len(members) == 1:
+            out.append(members[0])
+            continue
+        index: dict[tuple[int, int], int] = {}
+        files = [
+            replace(f, media_index=index.setdefault((n, f.media_index), len(index)), edition=_edition(it, f))
+            for n, it in enumerate(members)
+            for f in it.files
+        ]
+        out.append(replace(members[0], edition=None, files=files))
+    return out
 
 
 def _labels(item: PlexItem, size_of=lambda p: 0) -> dict[int, str | None]:
@@ -177,9 +201,10 @@ def build_plan(
             return 0
 
     for item in items:
-        title = item.show_title or item.title
         if item.kind in ("movie", "episode"):
             _annotate(cfg, item, origins or {})
+    for item in _join_editions(items):
+        title = item.show_title or item.title
         for f, dst in _destinations(item, cfg.naming.part_paths, size_of):
             is_sub = item.kind == "custom" and posixpath.splitext(f.path)[1].lower() in cfg.naming.sidecar_exts
             pairs = [(f.path, dst, False)]
