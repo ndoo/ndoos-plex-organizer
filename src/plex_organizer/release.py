@@ -50,12 +50,17 @@ _SOURCES: tuple[tuple[str, re.Pattern], ...] = tuple(
     )
 )
 _HYBRID = re.compile(r"(?<![a-z0-9])hybrid(?![a-z0-9])")
+_HDR: tuple[tuple[str, re.Pattern], ...] = (
+    ("DV", re.compile(r"(?<![a-z0-9])(?:dv|dovi|dolby ?vision)(?![a-z0-9])")),
+    ("HDR", re.compile(r"(?<![a-z0-9])(?:hdr(?:10)?(?:\+|p|plus)?|hlg)(?![a-z0-9])")),
+)
 
 
 @dataclass(frozen=True)
 class Release:
     edition: str | None = None
     source: str | None = None
+    hdr: str | None = None
 
 
 def tag(stem: str) -> str | None:
@@ -131,4 +136,5 @@ def parse(
     if _HYBRID.search(scan):
         source = f"Hybrid {source}" if source else "Hybrid"
     source = " ".join(filter(None, [source, *demoted])) or None
-    return Release(tagged or " ".join(editions) or None, source)
+    hdr = next((name for name, pat in _HDR if pat.search(scan)), None)
+    return Release(tagged or " ".join(editions) or None, source, hdr)

@@ -563,6 +563,26 @@ def test_release_parse_episode_and_demoted_extra():
     assert r == release.Release(None, "Remux Criterion Collection")
 
 
+def test_hdr_type_from_name(env):
+    from plex_organizer import release
+
+    assert release.parse("Us.2019.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.Atmos-TRiToN", ["Us"], year=2019).hdr == "DV"
+    assert release.parse("Nuremberg.2025.UHD.BluRay.2160p.DoVi.HDR10P.HEVC.REMUX-GRP", ["Nuremberg"], year=2025).hdr == "DV"
+    assert release.parse("Us.2019.2160p.UHD.BluRay.REMUX.HDR10+.HEVC.Atmos-EPSiLON", ["Us"], year=2019).hdr == "HDR"
+    assert release.parse("Us.2019.1080p.BluRay.REMUX.AVC-GRP", ["Us"], year=2019).hdr is None
+    root, cfg, mapper = env
+    names = ["Us.2019.2160p.UHD.BluRay.REMUX.HDR.HEVC.Atmos-EPSiLON.mkv", "Us.2019.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.Atmos-TRiToN.mkv"]
+    for n in names:
+        touch(f"{root}/Movies/{n}")
+    item = PlexItem("Movies", "movie", "/data/Movies", "Us", 2019, files=[
+        MediaFile(f"/data/Movies/{n}", media_index=i, resolution="4k") for i, n in enumerate(names)])
+    ops = build_plan(cfg, [item], mapper, None)
+    assert [posixpath.basename(o.dst) for o in ops] == ["Us (2019) - 2160p Remux HDR.mkv", "Us (2019) - 2160p Remux DV.mkv"]
+    apply_plan(cfg, ops, mapper, None, None, Journal(str(root / "j.jsonl")))
+    item.files = [MediaFile(o.dst, media_index=i, resolution="4k") for i, o in enumerate(ops)]
+    assert [o.action for o in build_plan(cfg, [item], mapper, None)] == ["ok", "ok"]
+
+
 def test_editions_split_a_merged_item(env):
     root, cfg, mapper = env
     names = ["Aliens.1986.Special.Edition.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.Atmos-TRiToN.mkv",

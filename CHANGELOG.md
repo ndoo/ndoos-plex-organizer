@@ -26,6 +26,8 @@ behaviour between minor releases.
 
 ### Fixed
 
+- The HDR type (`DV`, `HDR`) is read from the file's name when Plex's library listing does not carry
+  it, which it never did, so the label was missing from every name.
 - Editions in release-style names (`Directors.Cut`, `Extended`, `Unrated`, `Theatrical`, `IMAX`, ...) are
   kept as `{edition-X}` for movies and as a suffix for episodes. Plex reports an edition only for files
   already tagged, so these were dropped. Files renamed by an earlier version are repaired by the next
